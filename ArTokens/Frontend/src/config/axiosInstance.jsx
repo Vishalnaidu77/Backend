@@ -5,48 +5,36 @@ export const axiosInstance = axios.create({
   withCredentials: true,
 });
 
-axiosInstance.interceptors.response.use(
-  (response) => {
-    return response;
-  },
-  async (err) => {
-    let originalReq = err.config;
 
-    if (err.response.status === 401 || !originalReq.retry) {
-      originalReq.retry = true;
+axiosInstance.interceptors.response.use(
+  (response) => response,
+  async (err) => {
+    const originalReq = err.config;
+
+    // Let network errors and other failures pass through.
+    if (!err.response || !originalReq) {
+      return Promise.reject(err);
+    }
+
+    const isRefreshRequest = originalReq.url?.includes(
+      "/api/auth/generate-accesstoken"
+    );
+
+    if (
+      err.response.status === 401 &&
+      !originalReq._retry &&
+      !isRefreshRequest
+    ) {
+      originalReq._retry = true;
 
       try {
         await axiosInstance.get("/api/auth/generate-accesstoken");
         return axiosInstance(originalReq);
-      } catch (err) {
-        window.location.href = "/";
-        return Promise.reject("Error from interceptor", err);
+      } catch (refreshErr) {
+        return Promise.reject(refreshErr);
       }
     }
-  },
+
+    return Promise.reject(err);
+  }
 );
-
-
-axiosInstance.interceptors.response.use(
-    (response) => response,
-    async (err) => {
-        let originalReq = err.config;
-        const refreshUrl = "/api/auth/generate-accesstoken";
-
-        if (
-            err.response?.status !== 401 ||
-            !originalReq ||
-            originalReq._retry ||
-            originalReq.url?.includes(refreshUrl)
-        ) return Promise.reject(err);
-
-        originalReq._retry = true
-
-        try {
-            await axiosInstance.get(refreshUrl)
-            return axiosInstance(originalReq)
-        } catch (refreshErr) {
-            return Promise.reject(refreshErr)
-        }
-    }
-)
